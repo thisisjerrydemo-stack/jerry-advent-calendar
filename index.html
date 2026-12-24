@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com https://firebaseinstallations.googleapis.com https://apis.google.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://*.google.com https://apis.google.com https://login.microsoftonline.com; form-action 'self' https://accounts.google.com https://login.microsoftonline.com; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#070b1f">
@@ -12,6 +12,7 @@
 <meta property="og:title" content="✨ Jerry's La La Land · Advent countdown to 2027">
 <meta property="og:description" content="One little door a day from 24 Dec to 1 Jan. Collect your stamps and build your 2027.">
 <meta property="og:type" content="website">
+<script src="firebase-config.js"></script>
 <style>
 :root{
   --ink:#070b1f;--gold:#e8c27a;--gold2:#f6dfa8;--ivory:#fbf6ea;
@@ -317,7 +318,9 @@ li.ticked .tag{opacity:1}
 .grow{display:flex;gap:8px;margin-top:10px}.grow .field{flex:1}
 .privacy{width:min(420px,100%);margin-top:16px;padding:12px 16px;border-radius:16px;font-size:12px;line-height:1.55;opacity:.85;text-align:center}
 .privacy b{color:var(--mint);display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;margin-bottom:2px}
-.privacy button{display:block;margin:8px auto 0;font-size:11px;text-decoration:underline;opacity:.7}
+.auth-actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.auth-actions [hidden]{display:none}
+#wipe{display:block;margin:8px auto 0;font-size:11px;text-decoration:underline;opacity:.7}
 /* ===== premium gate ===== */
 :root{--display:"Didot","Bodoni 72","Bodoni MT","Playfair Display","Iowan Old Style",Georgia,serif}
 .gate{padding-top:64px;padding-bottom:40px;justify-content:safe center;gap:0}
@@ -435,7 +438,16 @@ body.on-gate .brand{opacity:0}
   <div class="advent" id="advent"></div>
   <div class="dayhint" id="dayHint">One door unlocks each day at midnight (Singapore time). Come back daily!</div>
   <div class="hubact"><button class="btn ghost sm" id="peek">🖼 My 2027 postcard (so far)</button></div>
-  <div class="privacy glass"><b>🔒 Private to you</b> Everything you enter stays on this device only. Nothing is uploaded or shared, and not even Jerry can see it. <button id="wipe">Clear my data</button></div>
+  <div class="privacy glass">
+    <b>🔒 Your progress</b>
+    <span id="accountStatus">Guest progress stays on this browser. Sign-in uploads progress to Firebase so you can access it on other devices.</span>
+    <div class="auth-actions">
+      <button class="btn ghost sm" id="googleSignIn">Continue with Google</button>
+      <button class="btn ghost sm" id="microsoftSignIn">Continue with Microsoft</button>
+      <button class="btn ghost sm" id="signOut" hidden>Sign out</button>
+    </div>
+    <button id="wipe">Clear my data</button>
+  </div>
 </section>
 
 <!-- 2 · 24 DEC SURPRISE -->
@@ -633,15 +645,32 @@ body.on-gate .brand{opacity:0}
 <div class="passport" id="passport"><div class="glass pp" id="pp"><span class="t">Passport</span></div></div>
 <div class="glass toast" id="toast"></div>
 <script>
-(function(){
+(async function(){
 "use strict";
 var $=function(s,r){return (r||document).querySelector(s)},$$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
 var MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 function pad(n){return (n<10?"0":"")+n;}
 
+/* ---------- optional account sync ---------- */
+var firebaseConfig=window.LALA_FIREBASE_CONFIG||{},auth=null,db=null,account=null,cloudReady=false,cloudError=null,cloudTimer;
+var cloudConfigured=!!(firebaseConfig.apiKey&&firebaseConfig.authDomain&&firebaseConfig.projectId&&firebaseConfig.appId);
+if(cloudConfigured){
+  try{
+    var sdk=["firebase-app-compat.js","firebase-auth-compat.js","firebase-firestore-compat.js"];
+    for(var sdkIndex=0;sdkIndex<sdk.length;sdkIndex++){
+      await new Promise(function(resolve,reject){
+        var script=document.createElement("script");script.src="https://www.gstatic.com/firebasejs/10.14.1/"+sdk[sdkIndex];
+        script.onload=resolve;script.onerror=function(){reject(new Error("Could not load Firebase SDK"));};document.head.appendChild(script);
+      });
+    }
+    firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();
+    account=await new Promise(function(resolve){var off=auth.onAuthStateChanged(function(user){off();resolve(user);},function(err){cloudError=err;resolve(null);});});
+  }catch(e){cloudError=e;account=null;}
+}
+
 /* ---------- personalisation & preview ---------- */
 var params=new URLSearchParams(location.search);
-var name=(params.get("name")||"").replace(/[<>]/g,"").trim().slice(0,30);
+var name=(params.get("name")||(account&&account.displayName)||"").replace(/[<>]/g,"").trim().slice(0,30);
 var shown=name||"Friend", PREVIEW=params.get("preview")==="1";
 
 $("#letterName").textContent="Dear "+shown;
@@ -657,10 +686,42 @@ function dateLabel(k){return k===LAST?"1 Jan":DOORS[k][2]+" Dec";}
 function fmtLeft(ms){var s=Math.max(0,Math.floor(ms/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?d+"d "+h+"h":(h?h+"h "+m+"m":m+"m");}
 
 /* ---------- saved progress ---------- */
-var KEY="lalaland-2027-v3:"+(name.toLowerCase()||"guest");
-var saved={};try{saved=JSON.parse(localStorage.getItem(KEY))||{};}catch(e){}
+var guestName=(params.get("name")||"").replace(/[<>]/g,"").trim().slice(0,30);
+var GUEST_KEY="lalaland-2027-v3:"+(guestName.toLowerCase()||"guest");
+var KEY=account?"lalaland-2027-v3:user:"+account.uid:GUEST_KEY;
+function readSaved(key){try{return JSON.parse(localStorage.getItem(key))||{};}catch(e){return {};}}
+var saved=readSaved(KEY),remoteExists=false;
+if(account&&db){
+  try{
+    var remote=await db.collection("userProgress").doc(account.uid).get();
+    if(remote.exists){saved=remote.data().state||{};remoteExists=true;}
+    else if(!Object.keys(saved).length)saved=readSaved(GUEST_KEY);
+    cloudReady=true;
+    localStorage.setItem(KEY,JSON.stringify(saved));
+  }catch(e){cloudError=e;}
+}
 var state={word:saved.word||null,grat:saved.grat||[null,null,null,null,null,null,null],ledger:saved.ledger||{wins:[],word:""},fortune:saved.fortune||null,lucky:saved.lucky||null,seeds:saved.seeds||[],wish:saved.wish||"",todo:saved.todo||[],done:saved.done||{},opened:saved.opened||{}};
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
+var cloudWrite=Promise.resolve();
+function enqueueCloudSave(snapshot){
+  cloudWrite=cloudWrite.catch(function(){}).then(function(){
+    return db.collection("userProgress").doc(account.uid).set({state:snapshot,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  });
+  return cloudWrite.then(function(){
+    setAccountStatus("Signed in as "+(account.email||account.displayName||"your account")+" · progress synced to Firebase");
+  },function(e){
+    cloudError=e;setAccountStatus("Cloud save failed. Your progress remains saved on this device.");
+    toast("Cloud save failed. Check your connection and account setup.");throw e;
+  });
+}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}
+  if(!account||!db||!cloudReady)return;
+  clearTimeout(cloudTimer);setAccountStatus("Saving your progress to your account…");
+  cloudTimer=setTimeout(function(){
+    var snapshot=JSON.parse(JSON.stringify(state));
+    enqueueCloudSave(snapshot).catch(function(){});
+  },600);
+}
 
 /* ---------- scenes ---------- */
 var scenes=$$("section.scene"),cur=0;
@@ -676,6 +737,41 @@ $$("[data-go]").forEach(function(b){b.addEventListener("click",function(){go(+b.
 $("#calBtn").addEventListener("click",function(){go(1);});
 var tt;function toast(t){var el=$("#toast");el.textContent=t;el.classList.add("show");clearTimeout(tt);tt=setTimeout(function(){el.classList.remove("show");},2300);}
 var enter={};
+function setAccountStatus(text){var el=$("#accountStatus");if(el)el.textContent=text;}
+function refreshAccountUi(){
+  $("#googleSignIn").hidden=!!account;
+  $("#microsoftSignIn").hidden=!!account;
+  $("#signOut").hidden=!account;
+  $("#googleSignIn").disabled=!auth;$("#microsoftSignIn").disabled=!auth;
+  if(!cloudConfigured){
+    setAccountStatus("Guest progress stays on this browser. Account sync has not been configured yet.");
+  }else if(!auth){
+    setAccountStatus("Account sign-in could not initialize. Your progress remains saved on this device.");
+  }else if(cloudError){
+    setAccountStatus("Account sync is unavailable. Your progress remains saved on this device.");
+  }else if(account){
+    setAccountStatus("Signed in as "+(account.email||account.displayName||"your account")+" · progress synced to Firebase");
+  }else{
+    setAccountStatus("Guest progress stays on this browser. Sign-in uploads progress to Firebase so you can access it on other devices.");
+  }
+}
+refreshAccountUi();
+function signIn(provider){
+  if(!auth){toast("Account sign-in is not configured yet.");return;}
+  auth.signInWithPopup(provider).then(function(){location.reload();}).catch(function(e){toast("Sign-in failed: "+e.message);});
+}
+$("#googleSignIn").addEventListener("click",function(){if(!auth)return;signIn(new firebase.auth.GoogleAuthProvider());});
+$("#microsoftSignIn").addEventListener("click",function(){
+  if(!auth)return;var provider=new firebase.auth.OAuthProvider("microsoft.com");provider.addScope("email");provider.addScope("profile");signIn(provider);
+});
+$("#signOut").addEventListener("click",function(){
+  if(!auth)return;
+  clearTimeout(cloudTimer);
+  var snapshot=JSON.parse(JSON.stringify(state));
+  enqueueCloudSave(snapshot).then(function(){return auth.signOut();}).then(function(){location.reload();})
+    .catch(function(e){toast("Could not sync before sign-out: "+e.message);});
+});
+if(account&&cloudReady&&!remoteExists)save();
 
 /* ================= CELEBRATION MUSIC (original, synthesised live) ================= */
 var ac=null,master=null,bus=null,musicOn=false,noiseBuf=null,schedTimer=null,nextAt=0,loopNo=0;
@@ -789,7 +885,20 @@ function hubCountdown(){var now=Date.now(),start=unlockAt(0),ny=unlockAt(LAST),t
   refreshDoors();}
 var hubTimer;enter[1]=function(){hubCountdown();clearInterval(hubTimer);hubTimer=setInterval(hubCountdown,1000);};
 $("#peek").addEventListener("click",function(){drawCard($("#cardPeek"));$("#modal").classList.add("show");});
-$("#wipe").addEventListener("click",function(){if(confirm("Clear everything you entered on this device? This can't be undone.")){try{localStorage.removeItem(KEY);}catch(e){}location.reload();}});
+$("#wipe").addEventListener("click",function(){
+  if(!confirm(account?"Clear your progress from this device and your cloud account? This can't be undone.":"Clear everything you entered on this device? This can't be undone."))return;
+  if(account&&db&&cloudReady){
+    clearTimeout(cloudTimer);
+    cloudWrite=cloudWrite.catch(function(){}).then(function(){return db.collection("userProgress").doc(account.uid).delete();});
+    cloudWrite.then(function(){
+      try{localStorage.removeItem(KEY);localStorage.removeItem(GUEST_KEY);}catch(e){}
+      location.reload();
+    }).catch(function(e){toast("Could not clear cloud progress: "+e.message);});
+  }else{
+    try{localStorage.removeItem(KEY);}catch(e){}
+    location.reload();
+  }
+});
 $("#closeModal").addEventListener("click",function(){$("#modal").classList.remove("show");});
 
 
