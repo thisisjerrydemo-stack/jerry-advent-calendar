@@ -824,7 +824,7 @@ function setMusic(on){
   musicRequested=on;
   if(!on){musicOn=false;$("#soundTxt").textContent="Music off";$("#soundBtn").classList.remove("on");if(ac)stopMusic();return;}
   ensureAudio();
-  if(!ac){toast("This browser couldn't start audio. Try the Music button in a supported browser.");return;}
+  if(!ac){musicRequested=false;toast("This browser couldn't start audio. Try the Music button in a supported browser.");return;}
   if(musicOn&&ac.state==="running")return;
   if(musicStarting)return;
   try{
@@ -835,11 +835,11 @@ function setMusic(on){
       if(ac.state!=="running")throw new Error("Audio is still suspended");
       musicOn=true;$("#soundTxt").textContent="Music on";$("#soundBtn").classList.add("on");startMusic();
     }).catch(function(){
-      musicStarting=null;musicOn=false;$("#soundTxt").textContent="Tap for music";$("#soundBtn").classList.remove("on");
+      musicStarting=null;musicOn=false;musicRequested=false;$("#soundTxt").textContent="Tap for music";$("#soundBtn").classList.remove("on");
       toast("Tap the Music button to allow playback on this device.");
     });
   }catch(e){
-    musicStarting=null;musicOn=false;$("#soundTxt").textContent="Tap for music";$("#soundBtn").classList.remove("on");
+    musicStarting=null;musicOn=false;musicRequested=false;$("#soundTxt").textContent="Tap for music";$("#soundBtn").classList.remove("on");
     toast("Tap the Music button to allow playback on this device.");
   }
 }
