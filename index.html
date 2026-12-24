@@ -774,7 +774,7 @@ $("#signOut").addEventListener("click",function(){
 if(account&&cloudReady&&!remoteExists)save();
 
 /* ================= CELEBRATION MUSIC (original, synthesised live) ================= */
-var ac=null,master=null,bus=null,musicOn=false,noiseBuf=null,schedTimer=null,nextAt=0,loopNo=0;
+var ac=null,master=null,bus=null,musicOn=false,musicRequested=false,musicStarting=null,noiseBuf=null,schedTimer=null,nextAt=0,loopNo=0;
 function ensureAudio(){if(ac)return;try{ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=.5;
   var comp=ac.createDynamicsCompressor();master.connect(comp);comp.connect(ac.destination);
   noiseBuf=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);var d=noiseBuf.getChannelData(0);for(var i=0;i<d.length;i++)d[i]=Math.random()*2-1;}catch(e){ac=null;}}
@@ -809,10 +809,31 @@ function scheduleLoop(t0,n){var out=bus,t=t0,withMel=n%4!==0,hi=n%4===3;
 function startMusic(){if(!ac)return;bus=ac.createGain();bus.connect(master);loopNo=1;nextAt=ac.currentTime+.1;
   (function tick(){if(!musicOn)return;if(ac.currentTime>nextAt-1.5){nextAt=scheduleLoop(nextAt,loopNo++);}schedTimer=setTimeout(tick,250);})();}
 function stopMusic(){clearTimeout(schedTimer);if(bus){var b=bus;b.gain.setTargetAtTime(0,ac.currentTime,.08);setTimeout(function(){try{b.disconnect();}catch(e){}},400);bus=null;}}
-function setMusic(on){ensureAudio();if(!ac)return;if(ac.state==="suspended")ac.resume();if(on===musicOn)return;musicOn=on;
-  $("#soundTxt").textContent=on?"Music on":"Music off";$("#soundBtn").classList.toggle("on",on);if(on)startMusic();else stopMusic();}
+function setMusic(on){
+  musicRequested=on;
+  if(!on){musicOn=false;$("#soundTxt").textContent="Music off";$("#soundBtn").classList.remove("on");if(ac)stopMusic();return;}
+  ensureAudio();
+  if(!ac){toast("This browser couldn't start audio. Try the Music button in a supported browser.");return;}
+  if(musicOn&&ac.state==="running")return;
+  if(musicStarting)return;
+  try{
+    musicStarting=ac.resume();
+    Promise.resolve(musicStarting).then(function(){
+      musicStarting=null;
+      if(!musicRequested)return;
+      if(ac.state!=="running")throw new Error("Audio is still suspended");
+      musicOn=true;$("#soundTxt").textContent="Music on";$("#soundBtn").classList.add("on");startMusic();
+    }).catch(function(){
+      musicStarting=null;musicOn=false;$("#soundTxt").textContent="Tap for music";$("#soundBtn").classList.remove("on");
+      toast("Tap the Music button to allow playback on this device.");
+    });
+  }catch(e){
+    musicStarting=null;musicOn=false;$("#soundTxt").textContent="Tap for music";$("#soundBtn").classList.remove("on");
+    toast("Tap the Music button to allow playback on this device.");
+  }
+}
 function sfx(f,d,v){if(!ac||!musicOn)return;bell(master,f,ac.currentTime,d||.3,v||.1);}
-$("#soundBtn").addEventListener("click",function(){setMusic(!musicOn);});
+$("#soundBtn").addEventListener("click",function(){setMusic(!musicRequested);});
 
 /* ================= CANVAS FX ================= */
 function mk(id){var c=$(id);return {c:c,x:c.getContext("2d")};}
