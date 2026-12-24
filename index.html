@@ -778,6 +778,17 @@ var ac=null,master=null,bus=null,musicOn=false,musicRequested=false,musicStartin
 function ensureAudio(){if(ac)return;try{ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=.5;
   var comp=ac.createDynamicsCompressor();master.connect(comp);comp.connect(ac.destination);
   noiseBuf=ac.createBuffer(1,ac.sampleRate*.5,ac.sampleRate);var d=noiseBuf.getChannelData(0);for(var i=0;i<d.length;i++)d[i]=Math.random()*2-1;}catch(e){ac=null;}}
+function unlockAudio(){
+  if(!ac)return;
+  var resumed;
+  try{
+    resumed=ac.resume();
+    var source=ac.createBufferSource();
+    source.buffer=ac.createBuffer(1,Math.max(1,Math.floor(ac.sampleRate*.1)),ac.sampleRate);
+    source.connect(master);source.onended=function(){source.disconnect();};source.start(0);
+  }catch(e){return Promise.reject(e);}
+  return Promise.resolve(resumed);
+}
 function mf(m){return 440*Math.pow(2,(m-69)/12);}
 function env(g,t,a,peak,dec){g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+a+dec);}
 function bell(out,f,t,dur,v){var g=ac.createGain();env(g,t,.005,v,dur+.3);g.connect(out);
@@ -817,7 +828,7 @@ function setMusic(on){
   if(musicOn&&ac.state==="running")return;
   if(musicStarting)return;
   try{
-    musicStarting=ac.resume();
+    musicStarting=unlockAudio();
     Promise.resolve(musicStarting).then(function(){
       musicStarting=null;
       if(!musicRequested)return;
